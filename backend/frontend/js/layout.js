@@ -104,6 +104,7 @@ const NAV_ITEMS = [
     { id: 'dashboard', href: '/dashboard.html', icono: 'grafica', label: 'Panel general', soloAdmin: true },
     { id: 'clientes',  href: '/clientes.html',  icono: 'usuarios', label: 'Clientes', soloAdmin: true },
     { id: 'pagos',     href: '/pagos.html',     icono: 'tarjeta', label: 'Pagos', soloAdmin: true },
+    { id: 'deudores',  href: '/deudores.html',  icono: 'aviso', label: 'Deudores por mes', soloAdmin: true },
   ]},
   { grupo: 'Campo', items: [
     { id: 'solicitudes', href: '/solicitudes.html', icono: 'telefono', label: 'Solicitudes' },

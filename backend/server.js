@@ -37,6 +37,7 @@ app.use('/api/actividades', require('./routes/actividades.routes'));
 app.use('/api/solicitudes', require('./routes/solicitudes.routes'));
 app.use('/api/inventario', require('./routes/inventario.routes'));
 app.use('/api/finanzas', require('./routes/finanzas.routes'));
+app.use('/api/deudores', require('./routes/deudores.routes'));
 app.use('/api/publico', require('./routes/publico.routes')); // formularios de la página web (sin sesión)
 
 app.get('/api/health', (req, res) => res.json({ ok: true, servicio: 'FiberTec ISP API' }));
