@@ -79,7 +79,7 @@
 
     cuerpo.innerHTML = `
       <div class="grid-kpi" style="grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));">
-        ${kpi('borde-verde', 'Ingreso esperado este mes', mxn(r.ingreso_mes_actual), `${r.clientes_mes_actual} cliente${r.clientes_mes_actual === 1 ? '' : 's'} pagando`)}
+        ${kpi('borde-verde', 'Ingreso esperado este mes', mxn(r.ingreso_mes_actual), `${r.clientes_mes_actual} cliente${r.clientes_mes_actual === 1 ? '' : 's'}${r.incluye_mes_gratis ? ` (incluye ${r.incluye_mes_gratis} en mes gratis)` : ' pagando'}`)}
         ${kpi('borde-naranja', 'Gastos planeados este mes', mxn(r.gasto_mes_actual), hayGastos ? `${activos} gasto${activos === 1 ? '' : 's'} incluido${activos === 1 ? '' : 's'}` : 'aún no capturas gastos')}
         ${kpi(r.balance_mes_actual < 0 ? 'borde-rojo' : 'borde-verde', 'Balance este mes', `<span style="color:${colorSigno(r.balance_mes_actual)};">${signado(r.balance_mes_actual)}</span>`, hayGastos ? `margen ${pct(r.margen_mes_actual)} del ingreso` : 'igual al ingreso: sin gastos')}
         ${kpi(r.balance_proyectado < 0 ? 'borde-rojo' : 'borde-azul', `Balance a ${d.horizonte} mes${d.horizonte === 1 ? '' : 'es'}`, `<span style="color:${colorSigno(r.balance_proyectado)};">${signado(r.balance_proyectado)}</span>`, r.meses_en_negativo ? `${r.meses_en_negativo} mes${r.meses_en_negativo === 1 ? '' : 'es'} en negativo` : 'ningún mes en negativo')}
@@ -113,7 +113,7 @@
       <div class="tarjeta"><div class="tarjeta-cuerpo texto-gris" style="font-size:12.5px; line-height:1.6;">
         <b style="color:var(--tinta);">Cómo se calcula</b><br>
         <b>Ingresos:</b> cada cliente <b>activo</b> suma el precio de su plan en cada mes que le corresponde pagar. Los <b>suspendidos</b> y los dados de <b>baja</b> no se cuentan.
-        Quien está en <b>mes gratis</b> empieza a contar cuando ese mes termina. Se supone que tu cartera se queda como está hoy (sin clientes nuevos ni bajas).<br>
+        Quien está en <b>mes gratis</b> también se cuenta desde este mes. Se supone que tu cartera se queda como está hoy (sin clientes nuevos ni bajas).<br>
         <b>Gastos:</b> son los que capturas aquí para simular; <b>no son egresos reales</b> y no afectan Finanzas. Solo cuentan los que tienen la casilla “Incluir” marcada,
         así que puedes apagar y encender gastos para comparar escenarios. <b>Balance</b> = ingreso esperado − gastos del mes.
       </div></div>`;

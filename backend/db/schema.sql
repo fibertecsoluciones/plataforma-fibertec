@@ -571,6 +571,24 @@ CREATE INDEX IF NOT EXISTS idx_pagos_tecnicos_tecnico ON pagos_tecnicos(tecnico_
 CREATE INDEX IF NOT EXISTS idx_pagos_tecnicos_egreso ON pagos_tecnicos(egreso_id);
 
 -- Cuentas por pagar (migración 024)
+CREATE TABLE IF NOT EXISTS proyeccion_gastos (
+  id          SERIAL PRIMARY KEY,
+  concepto    VARCHAR(120) NOT NULL,
+  categoria   VARCHAR(30)  NOT NULL CHECK (categoria IN ('Servicio de internet','Gastos operativos','Gasolina','Refacciones','Módems','Otro')),
+  monto       NUMERIC(12,2) NOT NULL CHECK (monto > 0),
+  frecuencia  VARCHAR(10)  NOT NULL CHECK (frecuencia IN ('mensual','unica')),
+  mes_inicio  DATE,
+  mes_fin     DATE,
+  activo      BOOLEAN NOT NULL DEFAULT TRUE,
+  notas       TEXT,
+  creado_por  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado_en   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT proyeccion_gastos_unica_con_mes CHECK (frecuencia <> 'unica' OR (mes_inicio IS NOT NULL AND mes_fin IS NULL)),
+  CONSTRAINT proyeccion_gastos_rango CHECK (mes_fin IS NULL OR mes_inicio IS NULL OR mes_fin >= mes_inicio),
+  CONSTRAINT proyeccion_gastos_dia_uno CHECK ((mes_inicio IS NULL OR EXTRACT(day FROM mes_inicio) = 1) AND (mes_fin IS NULL OR EXTRACT(day FROM mes_fin) = 1))
+);
+CREATE INDEX IF NOT EXISTS idx_proyeccion_gastos_activo ON proyeccion_gastos(activo);
+
 CREATE TABLE IF NOT EXISTS cuentas_por_pagar (
   id                 SERIAL PRIMARY KEY,
   proveedor          VARCHAR(120) NOT NULL,
@@ -626,3 +644,23 @@ CREATE TABLE IF NOT EXISTS aviso_sitio (
   actualizado_en TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 INSERT INTO aviso_sitio (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Medidor de visitas de la página web (migración 029)
+CREATE TABLE IF NOT EXISTS visitas_sitio (
+  dia     DATE NOT NULL,
+  pagina  VARCHAR(40) NOT NULL,
+  fuente  VARCHAR(12) NOT NULL,
+  visitas INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (dia, pagina, fuente)
+);
+
+CREATE TABLE IF NOT EXISTS visitantes_sitio (
+  dia        DATE PRIMARY KEY,
+  visitantes INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS huellas_sitio (
+  dia    DATE NOT NULL,
+  huella CHAR(32) NOT NULL,
+  PRIMARY KEY (dia, huella)
+);

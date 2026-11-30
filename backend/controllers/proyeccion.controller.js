@@ -7,7 +7,7 @@ const XLSX = require('xlsx');
 // INGRESOS: cuánto se espera cobrar cada mes con la cartera de clientes y el precio de su plan.
 //  · Cuentan los clientes ACTIVOS. Los suspendidos (congelados) y los dados de baja NO cuentan.
 //  · Un cliente cuenta desde el mes en que empieza a cobrársele (fecha_inicio_conteo). Quien está en
-//    "mes gratis" empieza a contar cuando ese mes termina.
+//    "mes gratis" también cuenta desde el mes en curso: se toma como cliente de la cartera.
 //  · Se supone que la cartera actual se mantiene: sin clientes nuevos ni bajas.
 //
 // GASTOS: los que el administrador captura para SIMULAR (no son egresos reales y no tocan Finanzas).
@@ -143,7 +143,7 @@ async function calcular(meses) {
      ),
      base AS (
        SELECT c.id, z.nombre AS zona, p.nombre AS plan, p.precio,
-              date_trunc('month', COALESCE(c.fecha_inicio_conteo, c.fecha_alta))::date AS desde
+              LEAST(date_trunc('month', COALESCE(c.fecha_inicio_conteo, c.fecha_alta))::date, (SELECT mes_actual FROM hoy)) AS desde
        FROM clientes c
        JOIN zonas z ON z.id = c.zona_id
        JOIN planes p ON p.id = c.plan_id
@@ -231,7 +231,8 @@ async function calcular(meses) {
       ingreso_mes_actual: m0 ? m0.total : 0,
       clientes_mes_actual: m0 ? m0.clientes : 0,
       ingreso_proyectado: redondear(listaMeses.reduce((a, m) => a + m.total, 0)),
-      no_cuentan: { suspendidos: c.suspendidos, bajas: c.bajas, mes_gratis: c.mes_gratis },
+      no_cuentan: { suspendidos: c.suspendidos, bajas: c.bajas, mes_gratis: 0 },
+      incluye_mes_gratis: c.mes_gratis,
       gasto_mes_actual: m0 ? m0.gastos : 0,
       balance_mes_actual: m0 ? m0.balance : 0,
       margen_mes_actual: m0 ? m0.margen : null,
@@ -313,13 +314,13 @@ async function proyeccionExcel(req, res) {
       [`Generada el ${hoy}, para los próximos ${d.horizonte} mes(es), incluido el mes en curso.`],
       ['INGRESOS: cada cliente ACTIVO suma el precio de su plan en cada mes en que le corresponde pagar.'],
       ['Los clientes suspendidos y los dados de baja NO se cuentan.'],
-      ['Los clientes en mes gratis empiezan a contar cuando termina ese mes.'],
+      ['Los clientes en mes gratis SÍ se cuentan desde el mes en curso.'],
       ['Se supone que la cartera actual se mantiene igual: sin clientes nuevos ni bajas.'],
       ['No descuenta lo que ya se haya cobrado: es lo que DEBERÍA entrar.'],
       ['GASTOS: son los que se capturaron para simular (hoja "Gastos capturados"); no son egresos reales de Finanzas.'],
       ['Solo cuentan los gastos marcados como incluidos. Balance = ingreso esperado − gastos del mes.'],
       [], ['Clientes que hoy NO cuentan'],
-      ['Suspendidos', d.resumen.no_cuentan.suspendidos], ['Dados de baja', d.resumen.no_cuentan.bajas], ['En mes gratis (empiezan después)', d.resumen.no_cuentan.mes_gratis]
+      ['Suspendidos', d.resumen.no_cuentan.suspendidos], ['Dados de baja', d.resumen.no_cuentan.bajas]
     ]);
     h6['!cols'] = [{ wch: 100 }, { wch: 10 }];
 
