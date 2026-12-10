@@ -1,7 +1,97 @@
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const db = require('../config/db');
-const { calcularDesglose, puedeVerCliente, ocultaMontos } = require('./pagos.controller');
+// Copias propias de estas reglas (iguales a las de pagos.controller.js) para que este archivo
+// funcione solo, sin depender de qué versión de pagos.controller.js esté en el servidor.
+async function puedeVerCliente(req, res, clienteId) {
+  if (!req.usuario || req.usuario.rol !== 'cobranza' || !req.usuario.zona_id) return true;
+  const idNum = Number(clienteId);
+  const r = Number.isInteger(idNum)
+    ? await db.query('SELECT zona_id FROM clientes WHERE id = $1', [idNum])
+    : { rows: [] };
+  if (!r.rows[0] || Number(r.rows[0].zona_id) !== Number(req.usuario.zona_id)) {
+    res.status(404).json({ error: 'Cliente no encontrado.' });
+    return false;
+  }
+  return true;
+}
+
+// Cobranza con "Ocultar montos": no ve ninguna cantidad.
+const ocultaMontos = (req) => !!req.usuario && req.usuario.rol === 'cobranza' && req.usuario.ocultar_montos === true;
+
+async function calcularDesglose(clienteId) {
+  const clienteRes = await db.query(
+    `SELECT c.fecha_alta, c.fecha_inicio_conteo, c.dia_pago, c.dias_tolerancia, p.precio
+     FROM clientes c JOIN planes p ON p.id = c.plan_id WHERE c.id = $1`,
+    [clienteId]
+  );
+  const cliente = clienteRes.rows[0];
+  if (!cliente) return null;
+
+  const precio = Number(cliente.precio);
+  const diaPago = Number(cliente.dia_pago);
+  const diasTolerancia = Number(cliente.dias_tolerancia);
+  const hoy = new Date();
+  const actual = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+
+  // Ventana: desde la fecha de inicio de conteo (o los últimos 12 meses, lo que sea más corto)
+  const limite12Meses = new Date(hoy.getFullYear(), hoy.getMonth() - 11, 1);
+  const fechaBase = new Date(cliente.fecha_inicio_conteo || cliente.fecha_alta);
+  const inicio = fechaBase > limite12Meses ? new Date(fechaBase.getFullYear(), fechaBase.getMonth(), 1) : limite12Meses;
+
+  const pagosRes = await db.query(
+    `SELECT periodo, SUM(monto)::numeric(10,2) AS pagado, COUNT(*)::int AS abonos
+     FROM pagos WHERE cliente_id = $1 AND periodo >= $2
+     GROUP BY periodo`,
+    [clienteId, inicio.toISOString().slice(0, 10)]
+  );
+  const mapaPagos = new Map(pagosRes.rows.map(r => [new Date(r.periodo).toISOString().slice(0, 10), r]));
+
+  // Misma regla que usa el semáforo: el día de vencimiento de un mes se ajusta si ese
+  // mes no tiene ese día (ej. día 31 en un mes de 30), y hay que sumarle la tolerancia.
+  function fechaLimiteDelMes(periodoDate) {
+    const ultimoDia = new Date(periodoDate.getFullYear(), periodoDate.getMonth() + 1, 0).getDate();
+    const dia = Math.min(diaPago, ultimoDia);
+    const vencimiento = new Date(periodoDate.getFullYear(), periodoDate.getMonth(), dia);
+    vencimiento.setDate(vencimiento.getDate() + diasTolerancia);
+    return vencimiento;
+  }
+
+  const desglose = [];
+  const cursor = new Date(inicio);
+  while (cursor <= actual) {
+    const clave = cursor.toISOString().slice(0, 10);
+    const registro = mapaPagos.get(clave);
+    const pagado = registro ? Number(registro.pagado) : 0;
+    const esMesActual = cursor.getTime() === actual.getTime();
+
+    let estado = 'sin_pago';
+    if (pagado >= precio) {
+      estado = 'completo';
+    } else if (pagado > 0) {
+      estado = 'parcial';
+    } else if (esMesActual) {
+      // El mes en curso solo cuenta como "vencido sin pago" si ya pasó su fecha límite
+      // (día de pago + tolerancia). Si todavía no llega esa fecha, no se debe marcar como deuda.
+      const limite = fechaLimiteDelMes(cursor);
+      estado = hoy > limite ? 'sin_pago' : 'pendiente';
+    }
+
+    desglose.push({
+      periodo: clave,
+      esperado: precio,
+      pagado,
+      saldo: estado === 'pendiente' ? 0 : Math.max(precio - pagado, 0),
+      abonos: registro ? registro.abonos : 0,
+      estado,
+      esMesActual
+    });
+    cursor.setMonth(cursor.getMonth() + 1);
+  }
+
+  return desglose;
+}
+
 
 const LOGO = path.join(__dirname, '..', 'frontend', 'sitio', 'img', 'logo.png');
 const NEGOCIO = {
