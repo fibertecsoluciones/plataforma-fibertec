@@ -245,21 +245,11 @@
       });
 
       cont.querySelectorAll('[data-comprobante]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          btn.disabled = true;
-          try { await API.descargarArchivo(`/api/pagos/${btn.dataset.comprobante}/comprobante`, `comprobante_${cliente.cliente_id}_${btn.dataset.comprobante}.pdf`); }
-          catch (err) { alert(err.message); }
-          btn.disabled = false;
-        });
+        btn.addEventListener('click', () => previsualizarPDF(`/api/pagos/${btn.dataset.comprobante}/comprobante`, `comprobante_${cliente.cliente_id}_${btn.dataset.comprobante}.pdf`, 'Comprobante de pago', btn));
       });
 
       const btnEstado = document.getElementById('btn-estado-cuenta');
-      if (btnEstado) btnEstado.addEventListener('click', async () => {
-        btnEstado.disabled = true;
-        try { await API.descargarArchivo(`/api/pagos/cliente/${id}/estado-cuenta`, `estado_cuenta_${cliente.cliente_id}.pdf`); }
-        catch (err) { alert(err.message); }
-        btnEstado.disabled = false;
-      });
+      if (btnEstado) btnEstado.addEventListener('click', () => previsualizarPDF(`/api/pagos/cliente/${id}/estado-cuenta`, `estado_cuenta_${cliente.cliente_id}.pdf`, 'Estado de cuenta', btnEstado));
 
       const btnRegistrar = document.getElementById('btn-registrar-pago');
       if (btnRegistrar) {
@@ -454,6 +444,51 @@
         errorBox.classList.remove('oculto');
       }
     });
+  }
+
+  // Vista previa del PDF en una ventana: ahí se decide si se descarga o no.
+  async function previsualizarPDF(ruta, nombreArchivo, titulo, boton) {
+    if (boton) boton.disabled = true;
+    let urlBlob;
+    try {
+      const resp = await fetch(API.base() + ruta, { headers: { Authorization: `Bearer ${API.token()}` } });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        throw new Error(data.error || 'No se pudo generar el documento.');
+      }
+      urlBlob = URL.createObjectURL(await resp.blob());
+    } catch (err) {
+      alert(err.message);
+      if (boton) boton.disabled = false;
+      return;
+    }
+    if (boton) boton.disabled = false;
+
+    const fondo = document.createElement('div');
+    fondo.className = 'modal-fondo';
+    fondo.innerHTML = `
+      <div class="modal" style="max-width:860px; width:96%; max-height:96vh; display:flex; flex-direction:column;">
+        <div class="modal-cabecera">
+          <h3>${titulo}</h3>
+          <button class="btn btn-secundario btn-sm" data-cerrar aria-label="Cerrar">✕</button>
+        </div>
+        <div style="flex:1; min-height:0; padding:0 16px;">
+          <iframe src="${urlBlob}#toolbar=0&navpanes=0" title="${titulo}" style="width:100%; height:68vh; border:1px solid var(--borde, #d9dee3); border-radius:8px; background:#f3f6f8;"></iframe>
+          <div class="texto-gris" style="font-size:12px; margin-top:6px;">Si no ves el documento aquí (en algunos celulares), usa “Abrir en pestaña”.</div>
+        </div>
+        <div class="flex-gap" style="justify-content:flex-end; flex-wrap:wrap; padding:14px 16px;">
+          <button class="btn btn-secundario" data-cerrar>Cerrar</button>
+          <a class="btn btn-secundario" href="${urlBlob}" target="_blank" rel="noopener">Abrir en pestaña</a>
+          <a class="btn btn-verde" href="${urlBlob}" download="${nombreArchivo}" data-descargar>⬇️ Descargar PDF</a>
+        </div>
+      </div>`;
+    document.body.appendChild(fondo);
+
+    const cerrar = () => { document.removeEventListener('keydown', alTeclear); fondo.remove(); setTimeout(() => URL.revokeObjectURL(urlBlob), 500); };
+    const alTeclear = (e) => { if (e.key === 'Escape') cerrar(); };
+    document.addEventListener('keydown', alTeclear);
+    fondo.querySelectorAll('[data-cerrar]').forEach(b => b.addEventListener('click', cerrar));
+    fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(); });
   }
 
   // Mensaje de WhatsApp listo para avisarle al cliente que se le recibió su pago
