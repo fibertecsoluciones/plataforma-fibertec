@@ -146,7 +146,10 @@
               ${cliente.adeudo_manual_meses > 0 ? `<div class="texto-gris" style="font-size:12px; margin-top:4px;">📌 Incluye ${cliente.adeudo_manual_meses} mes(es) capturados a mano${cliente.adeudo_manual_detalle ? ': ' + cliente.adeudo_manual_detalle : ''}</div>` : ''}
               ${cliente.estado === 'suspendido' && cliente.fecha_suspension ? `<div class="texto-gris" style="font-size:12px; margin-top:4px;">🧊 Suspendido desde ${fechaCorta(cliente.fecha_suspension)} — el adeudo está congelado desde esa fecha (no le siguen sumando meses nuevos mientras siga suspendido).</div>` : ''}
             </div>
-            <button class="btn btn-verde" id="btn-registrar-pago">+ Registrar pago</button>
+            <div class="flex-gap" style="flex-wrap:wrap;">
+              ${sinMontos ? '' : '<button class="btn btn-secundario" id="btn-estado-cuenta">📄 Estado de cuenta</button>'}
+              <button class="btn btn-verde" id="btn-registrar-pago">+ Registrar pago</button>
+            </div>
           </div>
         </div>
 
@@ -205,7 +208,7 @@
           <div class="tarjeta-cuerpo tabla-envoltura">
             ${historial.length ? `
               <table class="tabla">
-                <thead><tr><th>Periodo</th>${sinMontos ? '' : '<th>Monto</th>'}<th>Fecha de pago</th><th>Método</th><th>Excepción</th><th>Registró</th>${esAdmin ? '<th></th>' : ''}</tr></thead>
+                <thead><tr><th>Periodo</th>${sinMontos ? '' : '<th>Monto</th>'}<th>Fecha de pago</th><th>Método</th><th>Excepción</th><th>Registró</th>${sinMontos ? '' : '<th></th>'}${esAdmin ? '<th></th>' : ''}</tr></thead>
                 <tbody>
                   ${historial.map(p => `
                     <tr>
@@ -215,6 +218,10 @@
                       <td data-label="Método">${p.metodo_pago}</td>
                       <td data-label="Excepción">${p.es_excepcion ? `<span class="pill suspendido">Pago de ${p.meses_cubiertos} meses</span>` : '—'}</td>
                       <td data-label="Registró">${p.registrado_por_nombre || '—'}</td>
+                      ${sinMontos ? '' : `<td class="celda-acciones-movil" style="white-space:nowrap;">
+                        <button class="btn btn-secundario btn-sm" data-comprobante="${p.id}" title="Descargar comprobante en PDF">📄 Comprobante</button>
+                        ${enlaceWhatsAppPago(cliente, p) ? `<a class="btn btn-secundario btn-sm" href="${enlaceWhatsAppPago(cliente, p)}" target="_blank" rel="noopener" title="Abrir WhatsApp con el mensaje listo (adjunta el PDF descargado)">WhatsApp</a>` : ''}
+                      </td>`}
                       ${esAdmin ? `<td class="celda-acciones-movil"><button class="btn btn-peligro btn-sm" data-borrar="${p.id}">Eliminar</button></td>` : ''}
                     </tr>
                   `).join('')}
@@ -235,6 +242,23 @@
             vistaClienteEspecifico(id);
           } catch (err) { alert(err.message); }
         });
+      });
+
+      cont.querySelectorAll('[data-comprobante]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try { await API.descargarArchivo(`/api/pagos/${btn.dataset.comprobante}/comprobante`, `comprobante_${cliente.cliente_id}_${btn.dataset.comprobante}.pdf`); }
+          catch (err) { alert(err.message); }
+          btn.disabled = false;
+        });
+      });
+
+      const btnEstado = document.getElementById('btn-estado-cuenta');
+      if (btnEstado) btnEstado.addEventListener('click', async () => {
+        btnEstado.disabled = true;
+        try { await API.descargarArchivo(`/api/pagos/cliente/${id}/estado-cuenta`, `estado_cuenta_${cliente.cliente_id}.pdf`); }
+        catch (err) { alert(err.message); }
+        btnEstado.disabled = false;
       });
 
       const btnRegistrar = document.getElementById('btn-registrar-pago');
@@ -430,6 +454,16 @@
         errorBox.classList.remove('oculto');
       }
     });
+  }
+
+  // Mensaje de WhatsApp listo para avisarle al cliente que se le recibió su pago
+  function enlaceWhatsAppPago(cliente, p) {
+    const dig = String(cliente.telefono || '').replace(/\D/g, '');
+    if (dig.length < 10) return null;
+    const numero = dig.length === 10 ? `52${dig}` : dig;
+    const nombre = String(cliente.nombre || '').trim().split(/\s+/)[0];
+    const texto = `Hola ${nombre}, recibimos tu pago de ${mxn(p.monto)} por el mes de ${mesLegible(p.periodo)}. Te compartimos tu comprobante. ¡Gracias por tu pago! — FiberTec`;
+    return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   }
 
   function mesLegible(periodo) {

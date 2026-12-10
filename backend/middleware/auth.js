@@ -8,7 +8,8 @@ const PERMITIDO_COBRANZA = [
   ['GET',  /^\/api\/auth\/perfil\/?$/],
   ['GET',  /^\/api\/clientes\/?$/],
   ['GET',  /^\/api\/clientes\/\d+\/?$/],
-  ['GET',  /^\/api\/pagos\/cliente\/\d+(\/desglose)?\/?$/],
+  ['GET',  /^\/api\/pagos\/cliente\/\d+(\/desglose|\/estado-cuenta)?\/?$/],
+  ['GET',  /^\/api\/pagos\/\d+\/comprobante\/?$/],
   ['POST', /^\/api\/pagos\/?$/]
 ];
 
