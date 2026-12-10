@@ -123,4 +123,47 @@ async function obtenerAviso(req, res) {
   }
 }
 
-module.exports = { crearSolicitudWeb, obtenerAviso };
+// ---------- Medidor de visitas (sin cookies ni IPs guardadas) ----------
+const crypto = require('crypto');
+const PAGINAS_VISITA = ['inicio', 'planes', 'servicios', 'cobertura', 'nosotros', 'soporte', 'contacto', 'soluciones-digitales'];
+const FUENTES_VISITA = ['directo', 'google', 'facebook', 'whatsapp', 'otro', 'interno'];
+const visitasPorIp = new Map(); // ip -> { n, desde }
+
+function ipPermitida(ip) {
+  const ahora = Date.now();
+  const r = visitasPorIp.get(ip);
+  if (!r || ahora - r.desde > 10 * 60 * 1000) { visitasPorIp.set(ip, { n: 1, desde: ahora }); return true; }
+  r.n += 1;
+  if (visitasPorIp.size > 5000) visitasPorIp.clear();
+  return r.n <= 120;
+}
+
+async function registrarVisita(req, res) {
+  res.status(204).end(); // la página no espera respuesta
+  try {
+    const ua = String(req.headers['user-agent'] || '');
+    if (!ua || /bot|crawl|spider|slurp|preview|monitor|headless/i.test(ua)) return;
+    if (!ipPermitida(req.ip)) return;
+    const pagina = PAGINAS_VISITA.includes(req.body && req.body.pagina) ? req.body.pagina : 'otra';
+    const fuente = FUENTES_VISITA.includes(req.body && req.body.fuente) ? req.body.fuente : 'directo';
+    const hoy = "(NOW() AT TIME ZONE 'America/Mexico_City')::date";
+    await db.query(
+      `INSERT INTO visitas_sitio (dia, pagina, fuente, visitas) VALUES (${hoy}, $1, $2, 1)
+       ON CONFLICT (dia, pagina, fuente) DO UPDATE SET visitas = visitas_sitio.visitas + 1`, [pagina, fuente]);
+    const d = (await db.query(`SELECT ${hoy} AS dia`)).rows[0].dia;
+    const huella = crypto.createHash('sha256')
+      .update(`${process.env.JWT_SECRET || ''}|${new Date(d).toISOString().slice(0, 10)}|${req.ip}|${ua}`)
+      .digest('hex').slice(0, 32);
+    const n = await db.query('INSERT INTO huellas_sitio (dia, huella) VALUES ($1, $2) ON CONFLICT DO NOTHING', [d, huella]);
+    if (n.rowCount === 1) {
+      await db.query(
+        `INSERT INTO visitantes_sitio (dia, visitantes) VALUES ($1, 1)
+         ON CONFLICT (dia) DO UPDATE SET visitantes = visitantes_sitio.visitantes + 1`, [d]);
+      if (Math.random() < 0.02) await db.query("DELETE FROM huellas_sitio WHERE dia < $1::date - 1", [d]);
+    }
+  } catch (err) {
+    if (err.code !== '42P01') console.error('Visita no registrada:', err.message);
+  }
+}
+
+module.exports = { crearSolicitudWeb, obtenerAviso, registrarVisita };
