@@ -220,7 +220,7 @@
                       <td data-label="Registró">${p.registrado_por_nombre || '—'}</td>
                       ${sinMontos ? '' : `<td class="celda-acciones-movil" style="white-space:nowrap;">
                         <button class="btn btn-secundario btn-sm" data-comprobante="${p.id}" title="Descargar comprobante en PDF">📄 Comprobante</button>
-                        ${enlaceWhatsAppPago(cliente, p) ? `<a class="btn btn-secundario btn-sm" href="${enlaceWhatsAppPago(cliente, p)}" target="_blank" rel="noopener" title="Abrir WhatsApp con el mensaje listo (adjunta el PDF descargado)">WhatsApp</a>` : ''}
+                        ${enlaceWhatsAppPago(cliente, p) ? `<a class="btn btn-secundario btn-sm" href="${enlaceWhatsAppPago(cliente, p)}" target="_blank" rel="noopener" title="Abrir WhatsApp con el mensaje y la liga del comprobante">WhatsApp</a>` : ''}
                       </td>`}
                       ${esAdmin ? `<td class="celda-acciones-movil"><button class="btn btn-peligro btn-sm" data-borrar="${p.id}">Eliminar</button></td>` : ''}
                     </tr>
@@ -479,6 +479,7 @@
         <div class="flex-gap" style="justify-content:flex-end; flex-wrap:wrap; padding:14px 16px;">
           <button class="btn btn-secundario" data-cerrar>Cerrar</button>
           <a class="btn btn-secundario" href="${urlBlob}" target="_blank" rel="noopener">Abrir en pestaña</a>
+          <button class="btn btn-secundario oculto" data-compartir>📲 Compartir</button>
           <a class="btn btn-verde" href="${urlBlob}" download="${nombreArchivo}" data-descargar>⬇️ Descargar PDF</a>
         </div>
       </div>`;
@@ -487,6 +488,17 @@
     const cerrar = () => { document.removeEventListener('keydown', alTeclear); fondo.remove(); setTimeout(() => URL.revokeObjectURL(urlBlob), 500); };
     const alTeclear = (e) => { if (e.key === 'Escape') cerrar(); };
     document.addEventListener('keydown', alTeclear);
+    // "Compartir" (celulares y algunos navegadores): abre el menú del equipo con el PDF adjunto, ahí se elige WhatsApp
+    try {
+      const archivo = new File([await (await fetch(urlBlob)).blob()], nombreArchivo, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        const btnCompartir = fondo.querySelector('[data-compartir]');
+        btnCompartir.classList.remove('oculto');
+        btnCompartir.addEventListener('click', async () => {
+          try { await navigator.share({ files: [archivo], title: titulo }); } catch (e) { /* canceló */ }
+        });
+      }
+    } catch (e) { /* sin soporte: el botón queda oculto */ }
     fondo.querySelectorAll('[data-cerrar]').forEach(b => b.addEventListener('click', cerrar));
     fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(); });
   }
@@ -497,7 +509,7 @@
     if (dig.length < 10) return null;
     const numero = dig.length === 10 ? `52${dig}` : dig;
     const nombre = String(cliente.nombre || '').trim().split(/\s+/)[0];
-    const texto = `Hola ${nombre}, recibimos tu pago de ${mxn(p.monto)} por el mes de ${mesLegible(p.periodo)}. Te compartimos tu comprobante. ¡Gracias por tu pago! — FiberTec`;
+    const texto = `Hola ${nombre}, recibimos tu pago de ${mxn(p.monto)} por el mes de ${mesLegible(p.periodo)}. Aquí puedes ver o descargar tu comprobante:\n${location.origin}/api/publico/comprobante/${p.grupo_pago}\n¡Gracias por tu pago! — FiberTec`;
     return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   }
 

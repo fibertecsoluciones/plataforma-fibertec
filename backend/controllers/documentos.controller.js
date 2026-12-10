@@ -117,10 +117,10 @@ function bloquearSinMontos(req, res) {
   return false;
 }
 
-function nuevoPDF(res, nombreArchivo, titulo) {
+function nuevoPDF(res, nombreArchivo, titulo, inline) {
   const doc = new PDFDocument({ size: 'A4', margin: 46, info: { Title: titulo, Author: NEGOCIO.nombre } });
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo}"`);
+  res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${nombreArchivo}"`);
   res.setHeader('Cache-Control', 'no-store');
   doc.pipe(res);
   return doc;
@@ -175,7 +175,31 @@ async function comprobantePago(req, res) {
     const base = await db.query('SELECT cliente_id, grupo_pago FROM pagos WHERE id = $1', [id]);
     if (!base.rows[0]) return res.status(404).json({ error: 'Pago no encontrado.' });
     if (!(await puedeVerCliente(req, res, base.rows[0].cliente_id))) return;
+    await emitirComprobante(res, base.rows[0], false);
+  } catch (err) {
+    console.error('Error en comprobantePago:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'No se pudo generar el comprobante.' });
+  }
+}
 
+// Comprobante por liga pública: se abre con el identificador único (UUID) del pago, imposible de adivinar.
+// Es lo que se manda por WhatsApp para que el cliente lo vea o lo descargue sin necesitar sesión.
+async function comprobantePublico(req, res) {
+  try {
+    const grupo = String(req.params.grupo || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grupo)) {
+      return res.status(404).json({ error: 'Comprobante no encontrado.' });
+    }
+    const base = await db.query('SELECT cliente_id, grupo_pago FROM pagos WHERE grupo_pago = $1 LIMIT 1', [grupo]);
+    if (!base.rows[0]) return res.status(404).json({ error: 'Comprobante no encontrado.' });
+    await emitirComprobante(res, base.rows[0], true);
+  } catch (err) {
+    console.error('Error en comprobantePublico:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'No se pudo generar el comprobante.' });
+  }
+}
+
+async function emitirComprobante(res, base, inline) {
     const filas = (await db.query(
       `SELECT p.id, to_char(p.periodo, 'YYYY-MM') AS periodo, p.monto, to_char(p.fecha_pago, 'YYYY-MM-DD') AS fecha_pago,
               p.metodo_pago, p.es_excepcion, u.nombre AS registrado_por,
@@ -183,13 +207,13 @@ async function comprobantePago(req, res) {
        FROM pagos p LEFT JOIN usuarios u ON u.id = p.registrado_por
        WHERE p.grupo_pago = $1 AND p.cliente_id = $2
        ORDER BY p.periodo, p.id`,
-      [base.rows[0].grupo_pago, base.rows[0].cliente_id]
+      [base.grupo_pago, base.cliente_id]
     )).rows;
 
     const c = (await db.query(
       `SELECT c.cliente_id AS codigo, c.nombre, c.telefono, c.direccion, z.nombre AS zona, pl.nombre AS plan, pl.precio
        FROM clientes c JOIN zonas z ON z.id = c.zona_id JOIN planes pl ON pl.id = c.plan_id WHERE c.id = $1`,
-      [base.rows[0].cliente_id]
+      [base.cliente_id]
     )).rows[0];
 
     const folio = folioTxt(Math.min(...filas.map(f => f.id)));
@@ -197,7 +221,7 @@ async function comprobantePago(req, res) {
     const precio = Number(c.precio);
     const f0 = filas[0];
 
-    const doc = nuevoPDF(res, `comprobante_${folio}.pdf`, `Comprobante de pago ${folio}`);
+    const doc = nuevoPDF(res, `comprobante_${folio}.pdf`, `Comprobante de pago ${folio}`, inline);
     const { x, ancho } = encabezado(doc, 'COMPROBANTE DE PAGO', `Folio ${folio}`);
 
     pares(doc, x, ancho, [
@@ -241,17 +265,13 @@ async function comprobantePago(req, res) {
     doc.font('Helvetica').fontSize(10).fillColor(COLOR.gris).text(f0.es_excepcion || filas.length > 1 ? `Pago de ${filas.length} meses en una sola exhibición` : 'Pago de mensualidad de internet', x + 16, y + 32);
     doc.y = y + 66; doc.x = x;
 
-    if (f0.registrado_por) doc.font('Helvetica').fontSize(9).fillColor(COLOR.gris).text(`Registrado por: ${f0.registrado_por}`, x, doc.y);
+    if (f0.registrado_por && !inline) doc.font('Helvetica').fontSize(9).fillColor(COLOR.gris).text(`Registrado por: ${f0.registrado_por}`, x, doc.y);
 
     pie(doc, x, ancho, [
       'Este comprobante ampara el pago del servicio de internet y no es una factura (CFDI).',
       `${NEGOCIO.nombre} · ${NEGOCIO.lema} · WhatsApp ${NEGOCIO.whatsapp} · ${NEGOCIO.web}`
     ]);
     doc.end();
-  } catch (err) {
-    console.error('Error en comprobantePago:', err);
-    if (!res.headersSent) res.status(500).json({ error: 'No se pudo generar el comprobante.' });
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -372,4 +392,4 @@ async function estadoCuenta(req, res) {
   }
 }
 
-module.exports = { comprobantePago, estadoCuenta };
+module.exports = { comprobantePago, comprobantePublico, estadoCuenta };
